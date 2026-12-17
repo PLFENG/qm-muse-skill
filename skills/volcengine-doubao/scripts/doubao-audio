@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Doubao seed-audio-1.0 音频生成 CLI（旁白+音效+音乐混合）.
+
+用法:
+  doubao-audio --prompt "..." --output out.mp3 [--subtitle-out sub.json]
+               [--format mp3] [--sample-rate 48000]
+               [--speech-rate 0] [--pitch-rate 0] [--loudness-rate 0]
+               [--speaker VOICE_ID] [--ref-audio ref.wav]
+
+鉴权: 从环境变量 VOLCENGINE_API_KEY 读取火山引擎 API Key，
+按官方文档以请求头 X-Api-Key 发送（新版控制台单头鉴权）。
+官方文档: https://docs.volcengine.com/docs/doubao-voice/audio-generation-http?lang=zh
+
+输出 JSON 到 stdout：{ok, output, duration, original_duration, subtitle_file}
+"""
+import os
+import sys
+import json
+import base64
+import argparse
+import uuid
+import urllib.request
+import urllib.error
+
+API = "https://openspeech.bytedance.com/api/v3/tts/create"
+
+
+def main():
+    ap = argparse.ArgumentParser(
+        description="调用火山引擎豆包语音 seed-audio-1.0 生成混合音频"
+    )
+    ap.add_argument("--prompt", required=True,
+                    help="自然语言音频描述（旁白文本+音效+音乐+时间轴，≤3000 字符）")
+    ap.add_argument("--output", required=True, help="输出音频路径")
+    ap.add_argument("--format", default="mp3",
+                    choices=["mp3", "wav", "pcm", "ogg_opus"])
+    ap.add_argument("--sample-rate", type=int, default=48000)
+    ap.add_argument("--speech-rate", type=int, default=0,
+                    help="语速，范围 [-50, 100]，默认 0")
+    ap.add_argument("--pitch-rate", type=int, default=0,
+                    help="音调，范围 [-12, 12]，默认 0")
+    ap.add_argument("--loudness-rate", type=int, default=0,
+                    help="音量，范围 [-50, 100]，默认 0")
+    ap.add_argument("--subtitle-out", default=None,
+                    help="字幕 JSON 输出路径（字/句级时间戳）")
+    ap.add_argument("--speaker", default=None,
+                    help="豆包音色 ID（固定音色时用）")
+    ap.add_argument("--ref-audio", default=None,
+                    help="参考音频路径（wav/mp3/pcm/ogg_opus，≤30秒≤10MB）；"
+                         "prompt 里用 @音频1 指代其音色")
+    args = ap.parse_args()
+
+    api_key = os.environ.get("VOLCENGINE_API_KEY")
+    if not api_key:
+        print(json.dumps(
+            {"ok": False,
+             "detail": "未设置环境变量 VOLCENGINE_API_KEY，"
+                       "请先 export VOLCENGINE_API_KEY=\"<你的火山引擎 API Key>\""},
+            ensure_ascii=False))
+        sys.exit(1)
+
+    body = {
+        "model": "seed-audio-1.0",
+        "text_prompt": args.prompt,
+        "audio_config": {
+            "format": args.format,
+            "sample_rate": args.sample_rate,
+            "speech_rate": args.speech_rate,
+            "pitch_rate": args.pitch_rate,
+            "loudness_rate": args.loudness_rate,
+            "enable_subtitle": args.subtitle_out is not None,
+        },
+    }
+    if args.speaker:
+        body["references"] = [{"speaker": args.speaker}]
+    elif args.ref_audio:
+        with open(args.ref_audio, "rb") as f:
+            audio_b64 = base64.b64encode(f.read()).decode("ascii")
+        body["references"] = [{"audio_data": audio_b64}]
+        if "@音频1" not in args.prompt:
+            print(json.dumps(
+                {"ok": False,
+                 "detail": "使用了 --ref-audio，但 prompt 里没有 @音频1 指代参考音频"},
+                ensure_ascii=False))
+            sys.exit(1)
+
+    data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(
+        API, data=data,
+        headers={
+            "Content-Type": "application/json",
+            "X-Api-Key": api_key,
+            "X-Api-Request-Id": str(uuid.uuid4()),
+        },
+        method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=300) as resp:
+            out = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = e.read(2000).decode("utf-8", "replace")
+        print(json.dumps({"ok": False, "http": e.code, "detail": detail},
+                         ensure_ascii=False))
+        sys.exit(1)
+    except urllib.error.URLError as e:
+        print(json.dumps({"ok": False, "detail": f"网络错误: {e.reason}"},
+                         ensure_ascii=False))
+        sys.exit(1)
+
+    if "audio" not in out:
+        print(json.dumps({"ok": False, "response": out}, ensure_ascii=False))
+        sys.exit(1)
+    with open(args.output, "wb") as f:
+        f.write(base64.b64decode(out["audio"]))
+    result = {"ok": True, "output": args.output,
+              "duration": out.get("duration"),
+              "original_duration": out.get("original_duration")}
+    if args.subtitle_out and out.get("subtitle"):
+        with open(args.subtitle_out, "w", encoding="utf-8") as f:
+            json.dump(out["subtitle"], f, ensure_ascii=False, indent=1)
+        result["subtitle_file"] = args.subtitle_out
+    print(json.dumps(result, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

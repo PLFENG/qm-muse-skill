@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+
+# 系统与编辑器
+.DS_Store
+.idea/
+.vscode/
+
+# 密钥与本地配置（切勿提交）
+.env
+.env.*
+
+# 媒体大文件（复刻素材/成片不进仓库）
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.mp3
+*.wav
+*.flac
+*.jpg
+*.jpeg
+*.png
