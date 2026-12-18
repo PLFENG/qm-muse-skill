@@ -1,5 +1,5 @@
 # qm-muse-skill
-
+帮我安装并配置 https://github.com/hiwise/qm-muse-skill 里的 rea-video 和 ai-video-replica，按先拆解后复刻串好流程。
 一组面向 AI agent 的视频复刻 skill：从拆解一条参考视频，到逐镜复刻生成、配音、拼装验货的完整工作流。每个 skill 是一个目录，内含标准格式的 `SKILL.md`（YAML frontmatter + 操作手册），可被支持 Agent Skills 格式的工具直接加载。
 
 ## Skill 清单
